@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+.venv/
+venv/
+env/
+dist/
+build/
+*.egg
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Data (large raw files)
+data/raw/
+data/*.7z
+data/spy_eod_2016*/
+data/spy_eod_2017*/
+data/spy_eod_2018*/
+data/spy_eod_2019*/
+data/spy_eod_2020*/
+data/spy_eod_2021*/
+data/spy_eod_2022*/
+data/spy_eod_2023*/
+
+# Results
+results/*.png
+results/*.csv
+
+# Node / Next.js
+ui/node_modules/
+ui/.next/
+ui/out/
+ui/.env.local
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/

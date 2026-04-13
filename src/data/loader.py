@@ -152,7 +152,7 @@ def get_daily_atm_snapshot(df: pd.DataFrame) -> pd.DataFrame:
     """
     Collapse to one row per (quote_date, expiry) by selecting the
     contract closest to ATM (minimum |STRIKE_DISTANCE_PCT|).
-    Returns a clean daily series suitable for the RL environment.
+    Kept for EDA use. Use get_target_dte_series() for RL training.
     """
     idx = (
         df.groupby(["QUOTE_DATE", "EXPIRE_DATE"])["STRIKE_DISTANCE_PCT"]
@@ -163,3 +163,61 @@ def get_daily_atm_snapshot(df: pd.DataFrame) -> pd.DataFrame:
     snapshot["C_MID"] = (snapshot["C_BID"] + snapshot["C_ASK"]) / 2
     snapshot["P_MID"] = (snapshot["P_BID"] + snapshot["P_ASK"]) / 2
     return snapshot.reset_index(drop=True)
+
+
+def get_target_dte_series(
+    df: pd.DataFrame,
+    target_dte: int = 30,
+    moneyness_pct: float = 0.05,
+) -> pd.DataFrame:
+    """
+    Build a TRUE daily time series: exactly one row per trading day.
+
+    For each QUOTE_DATE, selects the single option contract whose DTE is
+    closest to `target_dte` AND whose strike is closest to ATM.
+    This eliminates the multi-expiry ambiguity so that row i+1 is always
+    the next calendar trading day — making lookback windows meaningful.
+
+    Parameters
+    ----------
+    df         : output of load_range()
+    target_dte : aim for contracts with this many days to expiry (default 30)
+    moneyness_pct : pre-filter to strikes within this % of spot (default 5%)
+
+    Returns
+    -------
+    DataFrame with one row per QUOTE_DATE, sorted ascending, with added
+    columns: C_MID, P_MID, MID_IV, SPREAD_PCT, LOG_RETURN, REALISED_VOL_20.
+    """
+    # Pre-filter to near-ATM to avoid selecting deep ITM/OTM
+    sub = df[df["STRIKE_DISTANCE_PCT"].abs() <= moneyness_pct].copy()
+
+    # Score each row: how close is its DTE to target_dte?
+    sub["_dte_dist"] = (sub["DTE"] - target_dte).abs()
+
+    # For each date, pick the row with smallest DTE distance;
+    # break ties by smallest |STRIKE_DISTANCE_PCT|
+    sub = sub.sort_values(["QUOTE_DATE", "_dte_dist", "STRIKE_DISTANCE_PCT"])
+    daily = sub.groupby("QUOTE_DATE", as_index=False).first()
+    daily = daily.drop(columns=["_dte_dist"])
+
+    # Derived columns used by OptionsEnv
+    daily["C_MID"] = (daily["C_BID"] + daily["C_ASK"]) / 2
+    daily["P_MID"] = (daily["P_BID"] + daily["P_ASK"]) / 2
+    daily["MID_IV"] = (daily["C_IV"].fillna(0) + daily["P_IV"].fillna(0)) / 2
+
+    # Bid-ask spread as % of mid (transaction cost proxy)
+    daily["SPREAD_PCT"] = (daily["C_ASK"] - daily["C_BID"]) / daily["C_MID"].replace(0, np.nan)
+
+    # Daily log return of the underlying
+    daily = daily.sort_values("QUOTE_DATE").reset_index(drop=True)
+    daily["LOG_RETURN"] = np.log(
+        daily["UNDERLYING_LAST"] / daily["UNDERLYING_LAST"].shift(1)
+    )
+
+    # 20-day realised volatility (annualised)
+    daily["REALISED_VOL_20"] = (
+        daily["LOG_RETURN"].rolling(20).std() * np.sqrt(252)
+    )
+
+    return daily.reset_index(drop=True)

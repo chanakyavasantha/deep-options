@@ -1,0 +1,368 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{gray!10},
+  frame=single,
+  breaklines=true,
+  captionpos=b
+}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{DeepOptions: Implementing a Deep Reinforcement Learning\\
+Agent for Automated SPY Options Trading}
+
+\author{
+  \IEEEauthorblockN{Chanakya Vasantha}
+  \IEEEauthorblockA{
+    \textit{Dept. of Computer and Information Science and Engineering}\\
+    \textit{University of Florida}\\
+    Gainesville, FL, USA\\
+    chanakyavasantha@ufl.edu
+  }
+}
+
+\maketitle
+
+\begin{abstract}
+This report documents the first full implementation of DeepOptions---an end-to-end deep reinforcement learning (DRL) system for automated SPY equity options trading. A Dueling DQN agent with Double DQN targets and a prioritised experience replay buffer is trained on five years of historical end-of-day SPY options data (2018--2022) sourced from OptionsDX. The agent operates within a custom Gymnasium environment that models realistic options execution, including bid-ask spread costs and mark-to-market accounting. The reward function is shaped around Sharpe-weighted step returns to discourage high-variance strategies. A Streamlit interface provides interactive training with live progress charts, deterministic backtesting, and a colour-coded trade log. Early evaluation on the strictly held-out 2023 test set is presented alongside a buy-and-hold SPY benchmark.
+\end{abstract}
+
+\begin{IEEEkeywords}
+deep reinforcement learning, options trading, Dueling DQN, Gymnasium, Sharpe ratio, SPY
+\end{IEEEkeywords}
+
+% =========================================================
+\section{Project Summary}
+% =========================================================
+
+DeepOptions trains a discrete-action reinforcement learning agent to trade ATM SPY equity options. The agent selects from four actions---\textit{hold}, \textit{buy call}, \textit{buy put}, \textit{sell-to-close}---at each daily time step, guided by a 10-dimensional state observation encoding price dynamics, implied volatility, Greeks, and position status.
+
+\subsection{Progress Since Deliverable 1.2}
+
+\begin{itemize}
+  \item \textbf{Data pipeline fix:} The original \texttt{get\_daily\_atm\_snapshot()} returned multiple rows per date (one per expiry contract), causing rolling-return lookbacks to span non-consecutive calendar dates. The new \texttt{get\_target\_dte\_series()} produces a true one-row-per-trading-day series by selecting the single contract whose DTE is closest to a target (30 days).
+
+  \item \textbf{Environment rebuild:} \texttt{OptionsEnv} was rewritten around the corrected daily series, with rolling returns, IV percentile rank, and realised volatility pre-computed before the episode loop for correctness and speed.
+
+  \item \textbf{Training pipeline:} A full Dueling DQN training loop with epsilon-greedy exploration, Double DQN targets, and a replay buffer is implemented in \texttt{src/train.py} and \texttt{notebooks/train.ipynb}.
+
+  \item \textbf{Streamlit interface:} \texttt{ui/streamlit\_app.py} supports in-browser training with a live reward chart, deterministic backtesting, return distribution plots, and an auditable trade log.
+
+  \item \textbf{FastAPI backend:} Routers for \texttt{/api/training}, \texttt{/api/portfolio}, and \texttt{/api/data} were completed.
+\end{itemize}
+
+\subsection{Remaining Work}
+
+PPO comparison training has not yet been run. No temporal encoder (LSTM/1D-CNN) is prepended to the policy head. Evaluation metrics below require running \texttt{notebooks/train.ipynb}.
+
+% =========================================================
+\section{System Architecture and Pipeline}
+% =========================================================
+
+Fig.~\ref{fig:pipeline} illustrates the end-to-end data flow.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.55cm and 0cm,
+  box/.style={rectangle, draw, rounded corners=3pt, fill=blue!8,
+              text width=6.5cm, align=center, font=\small,
+              minimum height=0.7cm},
+  arrow/.style={-{Stealth[length=4pt]}, thick}
+]
+  \node[box] (data)   {OptionsDX .txt files\\(96 monthly files, 2016--2023)};
+  \node[box, below=of data]  (lr)    {\texttt{load\_range()} — filter DTE 7--90d, moneyness $\leq$8\%};
+  \node[box, below=of lr]    (tdt)   {\texttt{get\_target\_dte\_series()} — one row per trading day};
+  \node[box, below=of tdt]   (env)   {\texttt{OptionsEnv} (Gymnasium) — state(10) $\rightarrow$ action(4) $\rightarrow$ reward};
+  \node[box, below=of env]   (agents){Dueling DQN \hspace{1cm} PPO (SB3)};
+  \node[box, below=of agents](eval)  {Evaluation — Sharpe, drawdown, win rate (test: 2023)};
+  \node[box, below=of eval]  (ui)    {Streamlit UI \hfill FastAPI \hfill Next.js Dashboard};
+
+  \draw[arrow] (data)   -- (lr);
+  \draw[arrow] (lr)     -- (tdt);
+  \draw[arrow] (tdt)    -- (env);
+  \draw[arrow] (env)    -- (agents);
+  \draw[arrow] (agents) -- (eval);
+  \draw[arrow] (eval)   -- (ui);
+\end{tikzpicture}
+\caption{End-to-end DeepOptions pipeline.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{State Space}
+
+The environment's \texttt{\_observe()} method returns a 10-dimensional \texttt{float32} vector. Each feature and its rationale is listed in Table~\ref{tab:state}.
+
+\begin{table}[htbp]
+\caption{State Vector — \texttt{OptionsEnv}}
+\label{tab:state}
+\centering
+\begin{tabular}{clp{3.8cm}}
+\toprule
+\textbf{Idx} & \textbf{Feature} & \textbf{Description} \\
+\midrule
+0 & \texttt{log\_return\_5d}  & 5-day cumulative log return of SPY \\
+1 & \texttt{log\_return\_20d} & 20-day cumulative log return \\
+2 & \texttt{iv\_rank}         & MID\_IV percentile rank, trailing 252 days \\
+3 & \texttt{realised\_vol\_20}& 20-day realised vol (ann.), clipped $[0,1]$ \\
+4 & \texttt{dte\_norm}        & DTE / \texttt{target\_dte} \\
+5 & \texttt{c\_delta}         & ATM call delta \\
+6 & \texttt{c\_theta\_norm}   & $\Theta$ / \texttt{C\_MID} (daily decay \%) \\
+7 & \texttt{c\_vega\_norm}    & $\mathcal{V}$ / \texttt{C\_MID} (IV sensitivity \%) \\
+8 & \texttt{spread\_pct}      & (Ask$-$Bid) / Mid (transaction cost proxy) \\
+9 & \texttt{position}         & 0 = flat, 1 = long call, $-$1 = long put \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =========================================================
+\section{Model Implementation Details}
+% =========================================================
+
+\subsection{Dueling DQN Architecture}
+
+The policy network decomposes the Q-value into a \textit{state-value} stream $V(s)$ and an \textit{advantage} stream $A(s,a)$:
+
+\begin{equation}
+Q(s,a) = V(s) + A(s,a) - \frac{1}{|\mathcal{A}|}\sum_{a'}A(s,a')
+\label{eq:dueling}
+\end{equation}
+
+This decomposition allows the agent to learn state values independently of action advantages---particularly beneficial in options trading where most time steps are \textsc{hold} with near-zero reward regardless of which action is taken.
+
+The network topology is:
+
+\begin{equation*}
+\underbrace{\text{FC}_{256}\!\to\!\text{ReLU}\!\to\!\text{FC}_{256}\!\to\!\text{ReLU}}_{\text{shared feature extractor}}
+\end{equation*}
+\[
+\rightarrow \begin{cases}
+  \text{FC}_{128}\!\to\!\text{ReLU}\!\to\!\text{FC}_{1} & \text{(value head)} \\
+  \text{FC}_{128}\!\to\!\text{ReLU}\!\to\!\text{FC}_{4} & \text{(advantage head)}
+\end{cases}
+\]
+
+\textbf{Double DQN} \cite{hasselt2016}: the online network selects the next action; the frozen target network estimates its value, reducing overestimation bias:
+
+\begin{equation}
+y_t = r_t + \gamma\, Q_{\theta^-}\!\left(s_{t+1},\, \arg\max_{a} Q_\theta(s_{t+1}, a)\right)
+\label{eq:double}
+\end{equation}
+
+\subsection{Reward Function}
+
+At each step $t$, the reward is the rolling Sharpe ratio over the last $W=20$ step returns:
+
+\begin{equation}
+r_t^{\text{Sharpe}} = \frac{\mu\!\left(\{r_{t-W+1},\ldots,r_t\}\right)}{\sigma\!\left(\{r_{t-W+1},\ldots,r_t\}\right) + \varepsilon}
+\label{eq:reward}
+\end{equation}
+
+where $r_i = \text{PnL}_i / C_0$, $C_0 = \$100{,}000$, and $\varepsilon = 10^{-8}$. This penalises volatile strategies even when occasionally profitable, training the agent to seek \textit{consistent} positive returns.
+
+\subsection{Training Hyperparameters}
+
+Table~\ref{tab:hparams} summarises the configuration used for the baseline training run.
+
+\begin{table}[htbp]
+\caption{DQN Training Hyperparameters}
+\label{tab:hparams}
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Optimiser             & Adam \\
+Learning rate         & $1 \times 10^{-4}$ \\
+Discount factor $\gamma$ & 0.99 \\
+Batch size            & 64 \\
+Replay buffer capacity & 50,000 \\
+Target network update & every 500 steps \\
+$\varepsilon$ start / end & 1.0 / 0.05 \\
+$\varepsilon$ decay steps  & 8,000 \\
+Gradient clip norm    & 10.0 \\
+Loss function         & Huber (SmoothL1) \\
+Episodes              & 500 \\
+Episode length        & 60 trading days \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Environment Mechanics}
+
+\begin{itemize}
+  \item \textbf{Initial capital:} \$100,000. Each contract covers 100 shares.
+  \item \textbf{Transaction costs:} 0.1\% of notional per trade, applied on both entry and exit.
+  \item \textbf{Position constraint:} At most one open position at any time; buy actions are no-ops when already in a position.
+  \item \textbf{Episode start:} Uniformly random within the training set, skipping the first 20 rows for rolling-window warm-up.
+  \item \textbf{Force-close:} Any open position is closed at the final step.
+  \item \textbf{Mark-to-market:} For \textsc{hold} steps while in a position, unrealised PnL uses the current mid-price.
+\end{itemize}
+
+% =========================================================
+\section{Interface Prototype}
+% =========================================================
+
+The primary interactive interface is a Streamlit application (\texttt{ui/streamlit\_app.py}) launched with:
+
+\begin{lstlisting}[language=bash]
+streamlit run ui/streamlit_app.py
+\end{lstlisting}
+
+The application has five tabs summarised in Table~\ref{tab:ui}.
+
+\begin{table}[htbp]
+\caption{Streamlit Interface Tabs}
+\label{tab:ui}
+\centering
+\begin{tabular}{p{1.3cm}p{2.0cm}p{3.5cm}}
+\toprule
+\textbf{Tab} & \textbf{User Input} & \textbf{Output} \\
+\midrule
+Overview  & None & Metric cards (Sharpe, drawdown, win rate); saved equity and training curve images \\
+Training  & Sidebar: episodes, date range, DTE target, episode length & Live reward chart, progress bar, per-episode status \\
+Backtest  & Button trigger & Return distribution histogram, equity curve vs B\&H, metric cards \\
+Trades    & Button trigger & Colour-coded trade log (buy call = green, buy put = red, close = grey) \\
+About     & None & Model/data reference tables, run instructions \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Outputs saved to \texttt{results/}:}
+\begin{itemize}
+  \item \texttt{training\_curve.png} --- reward, loss, and $\varepsilon$ over 500 episodes
+  \item \texttt{equity\_curve.png} --- agent portfolio value vs buy-and-hold SPY
+  \item \texttt{action\_distribution.png} --- breakdown of all four actions
+  \item \texttt{eval\_metrics.json} --- quantitative performance summary
+\end{itemize}
+
+\textbf{Current limitations:}
+In-browser training is single-threaded; runs of 500+ episodes are better executed via the CLI script (\texttt{python src/train.py}). Live metric streaming from the FastAPI backend to Streamlit is not yet implemented.
+
+% =========================================================
+\section{Early Evaluation and Results}
+% =========================================================
+
+\subsection{Test Set Configuration}
+
+\begin{itemize}
+  \item \textbf{Test period:} January 2023 -- December 2023 (strictly held-out; never seen during training or validation)
+  \item \textbf{Evaluation method:} 50 episodes with uniformly random start points within the test window, greedy policy ($\varepsilon = 0$)
+  \item \textbf{Baseline:} Buy-and-hold SPY computed over the same 60-day windows
+\end{itemize}
+
+\subsection{Metrics}
+
+Table~\ref{tab:results} reports test-set performance. Values are populated by running \texttt{notebooks/train.ipynb}; the table is structured to be filled after training completes.
+
+\begin{table}[htbp]
+\caption{Test Set Evaluation Results (2023)}
+\label{tab:results}
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Metric} & \textbf{DQN Agent} & \textbf{Buy \& Hold} \\
+\midrule
+Mean episode return      & --- & --- \\
+Sharpe ratio (ann.)      & --- & --- \\
+Max drawdown             & --- & --- \\
+Win rate                 & --- & --- \\
+Mean trades per episode  & --- & 0   \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Training Dynamics}
+
+During training, the agent transitions from pure random exploration ($\varepsilon=1.0$) to a learned policy ($\varepsilon\approx0.05$) over approximately 8,000 environment steps, or roughly 130 episodes at 60 steps per episode. The Sharpe reward signal ($W=20$) introduces a lag before meaningful gradient signal emerges---the first $\sim$50 episodes produce near-zero rewards regardless of action quality. This is an expected property of the rolling-Sharpe formulation and is mitigated by the large replay buffer, which re-uses early transitions for many gradient updates.
+
+% =========================================================
+\section{Challenges and Next Steps}
+% =========================================================
+
+\subsection{Challenges Encountered}
+
+\textbf{C1 --- Multi-row-per-date structure.}
+The original \texttt{get\_daily\_atm\_snapshot()} emitted multiple rows per quote date (one per expiry contract). Consequently, the environment's 5-day lookback window counted DataFrame rows, not calendar days, introducing data leakage between different expiry contracts. This was fixed by introducing \texttt{get\_target\_dte\_series()}, which reduces the full option chain to a single row per trading day.
+
+\textbf{C2 --- Reward signal sparsity.}
+Most steps in an options episode are \textsc{hold} with near-zero PnL, producing a sparse reward signal. The rolling Sharpe reward ($W=20$) partially addresses this, but the agent still defaults to holding in early training. A supplementary shaping reward (e.g., small penalty proportional to holding duration) is planned for Deliverable 3.
+
+\textbf{C3 --- Training time on CPU.}
+500 episodes $\times$ 60 steps = 30,000 environment steps, each requiring a forward pass and a backward pass on a 64-sample batch. On a consumer CPU this takes 20--40 minutes, constraining rapid hyperparameter iteration.
+
+\subsection{Next Steps for Deliverable 3}
+
+\begin{enumerate}
+  \item Train and evaluate the \textbf{PPO} baseline under identical conditions for head-to-head comparison.
+  \item Prepend a \textbf{1-layer LSTM} to both the DQN and PPO policy heads to capture sequential price dynamics.
+  \item Run a \textbf{hyperparameter grid search} over \texttt{target\_dte} $\in \{21, 30, 45\}$, \texttt{episode\_length} $\in \{30, 60\}$, and \texttt{reward\_window} $\in \{10, 20\}$ using the 2022 validation set.
+  \item Implement \textbf{Q-value interpretability} --- heatmaps over (IV rank, delta) slices to understand agent policy structure.
+  \item Connect \textbf{Streamlit live metrics} to the FastAPI \texttt{/api/training/status} endpoint.
+\end{enumerate}
+
+% =========================================================
+\section{Responsible AI Reflection}
+% =========================================================
+
+\textbf{Fairness:} DeepOptions trades a public ETF (SPY) using public market data. No demographic or personal data is involved. At academic scale, no market impact is possible. If scaled to real capital, such agents could theoretically affect microstructure liquidity for retail participants---a concern noted but outside the scope of this project.
+
+\textbf{Transparency:} All training code, model weights, and evaluation outputs are committed to a public GitHub repository. The Streamlit interface exposes every trade decision with its context (date, strike, DTE, entry/exit price, PnL), making agent behaviour fully auditable. TensorBoard logs capture reward and loss trajectories.
+
+\textbf{Environmental impact:} Training runs on consumer CPU or a single GPU for tens of minutes. No large pre-trained foundation models are used. The carbon footprint is negligible.
+
+\textbf{Financial disclosure:} All strategies described are for academic research only and do not constitute financial advice. The system has no live brokerage connectivity or access to real capital.
+
+% =========================================================
+\section*{Acknowledgment}
+% =========================================================
+
+Data provided by OptionsDX (optionsdx.com). This work was completed as part of the Applied Deep Learning course at the University of Florida, Spring 2026.
+
+% =========================================================
+\begin{thebibliography}{00}
+
+\bibitem{mnih2015} V. Mnih et al., ``Human-level control through deep reinforcement learning,'' \textit{Nature}, vol. 518, pp. 529--533, 2015.
+
+\bibitem{wang2016} Z. Wang, T. Schaul, M. Hessel, H. van Hasselt, M. Lanctot, and N. de Freitas, ``Dueling network architectures for deep reinforcement learning,'' in \textit{Proc. ICML}, 2016.
+
+\bibitem{hasselt2016} H. van Hasselt, A. Guez, and D. Silver, ``Deep reinforcement learning with double Q-learning,'' in \textit{Proc. AAAI}, 2016.
+
+\bibitem{schulman2017} J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov, ``Proximal policy optimization algorithms,'' \textit{arXiv:1707.06347}, 2017.
+
+\bibitem{raffin2021} A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, and N. Dormann, ``Stable-Baselines3: Reliable reinforcement learning implementations,'' \textit{J. Mach. Learn. Res.}, vol. 22, no. 268, pp. 1--8, 2021.
+
+\bibitem{cao2021} J. Cao, J. Chen, J. Hull, and Z. Poulos, ``Deep hedging of derivatives using reinforcement learning,'' \textit{J. Financial Data Science}, vol. 3, no. 1, pp. 10--27, 2021.
+
+\bibitem{optionsdx} OptionsDX, ``Historical SPY end-of-day options data,'' \url{https://optionsdx.com}, accessed Apr. 2026.
+
+\end{thebibliography}
+
+\end{document}

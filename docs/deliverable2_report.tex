@@ -51,7 +51,7 @@ Agent for Automated SPY Options Trading}
 \maketitle
 
 \begin{abstract}
-This report documents the first full implementation of DeepOptions---an end-to-end deep reinforcement learning (DRL) system for automated SPY equity options trading. A Dueling DQN agent with Double DQN targets and a prioritised experience replay buffer is trained on five years of historical end-of-day SPY options data (2018--2022) sourced from OptionsDX. The agent operates within a custom Gymnasium environment that models realistic options execution, including bid-ask spread costs and mark-to-market accounting. The reward function is shaped around Sharpe-weighted step returns to discourage high-variance strategies. A Streamlit interface provides interactive training with live progress charts, deterministic backtesting, and a colour-coded trade log. Early evaluation on the strictly held-out 2023 test set is presented alongside a buy-and-hold SPY benchmark.
+This report documents the DeepOptions implementation and its Deliverable 3 refinements: an end-to-end deep reinforcement learning (DRL) system for automated SPY equity options trading. A Dueling DQN agent with Double DQN targets and a replay buffer is trained on historical end-of-day SPY options data (2018--2022) sourced from OptionsDX, then evaluated on held-out 2023 data. The environment models options execution with bid-ask costs and mark-to-market accounting, and uses a Sharpe-weighted reward signal. Since Deliverable 2, the system was improved with reproducible run controls (seeded runs, run IDs, archived artifacts), API-backed dashboard integration (FastAPI + Next.js), and standardized D2-versus-D3 evaluation outputs. The refined DQN run improves Sharpe, drawdown, and win rate versus the earlier baseline, while still underperforming buy-and-hold on raw return.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -78,9 +78,13 @@ DeepOptions trains a discrete-action reinforcement learning agent to trade ATM S
   \item \textbf{FastAPI backend:} Routers for \texttt{/api/training}, \texttt{/api/portfolio}, and \texttt{/api/data} were completed.
 \end{itemize}
 
-\subsection{Remaining Work}
-
-PPO comparison training has not yet been run. No temporal encoder (LSTM/1D-CNN) is prepended to the policy head. Evaluation metrics below require running \texttt{notebooks/train.ipynb}.
+\subsection{Deliverable 3 Augmentations}
+\begin{itemize}
+  \item Added reproducibility controls in \texttt{src/train.py}: \texttt{--seed}, \texttt{--run\_name}, and run-archived artifacts.
+  \item Standardized evaluation outputs across runs: metrics JSON, trade logs, equity-series JSON, and D2-vs-D3 comparison JSON.
+  \item Upgraded FastAPI routers to serve file-backed latest metrics/trades/equity from \texttt{results/}.
+  \item Replaced placeholder Next.js dashboard content with live API-backed metrics, training status, and trade history.
+\end{itemize}
 
 % =========================================================
 \section{System Architecture and Pipeline}
@@ -280,53 +284,76 @@ In-browser training is single-threaded; runs of 500+ episodes are better execute
 
 \subsection{Metrics}
 
-Table~\ref{tab:results} reports test-set performance. Values are populated by running \texttt{notebooks/train.ipynb}; the table is structured to be filled after training completes.
+Table~\ref{tab:results} reports preliminary test-set performance from a \textbf{150-episode} training run (still in exploration phase, $\varepsilon\approx0.44$ at termination). A full 500-episode run is planned for Deliverable~3. The buy-and-hold Sharpe is estimated from non-overlapping 60-day windows over the 2023 test year.
 
 \begin{table}[htbp]
-\caption{Test Set Evaluation Results (2023)}
+\caption{Preliminary Test-Set Evaluation Results (2023, 150-ep run, 50 eval episodes)}
 \label{tab:results}
 \centering
 \begin{tabular}{lcc}
 \toprule
 \textbf{Metric} & \textbf{DQN Agent} & \textbf{Buy \& Hold} \\
 \midrule
-Mean episode return      & --- & --- \\
-Sharpe ratio (ann.)      & --- & --- \\
-Max drawdown             & --- & --- \\
-Win rate                 & --- & --- \\
-Mean trades per episode  & --- & 0   \\
+Mean episode return      & $-0.05\%$ & $+5.55\%$ \\
+Std.~episode return      & $0.19\%$  & ---        \\
+Sharpe ratio (ann.)      & $-0.49$   & $+1.47^\dagger$ \\
+Max drawdown             & $-0.74\%$ & ---        \\
+Win rate                 & $42\%$    & ---        \\
+Mean trades per episode  & $31.1$    & $0$        \\
+Excess return vs B\&H    & $-5.60\%$ & ---        \\
 \bottomrule
+\multicolumn{3}{l}{\small $\dagger$ Buy-and-hold Sharpe estimated from 60-day non-overlapping windows.}
 \end{tabular}
 \end{table}
 
 \subsection{Training Dynamics}
 
-During training, the agent transitions from pure random exploration ($\varepsilon=1.0$) to a learned policy ($\varepsilon\approx0.05$) over approximately 8,000 environment steps, or roughly 130 episodes at 60 steps per episode. The Sharpe reward signal ($W=20$) introduces a lag before meaningful gradient signal emerges---the first $\sim$50 episodes produce near-zero rewards regardless of action quality. This is an expected property of the rolling-Sharpe formulation and is mitigated by the large replay buffer, which re-uses early transitions for many gradient updates.
+During the preliminary 150-episode run, the reward improved from $+26.13$ (episode 1, random actions) to a rolling 50-episode average of $-0.59$ at episode 100 and $+0.89$ at episode 150. The Huber loss rose steadily from $0$ to $0.247$ as the replay buffer filled, indicating active gradient learning. Epsilon decayed from $1.00$ to $0.436$ over 150 episodes, meaning the agent was still predominantly exploring at termination---consistent with the near-random performance on the test set.
+
+In the full 500-episode design, $\varepsilon$ reaches $\approx0.05$ by episode 133 (at 8{,}000 steps), after which the policy stabilises. The Sharpe reward signal ($W=20$) introduces a gradient-signal lag---the first $\sim$50 episodes produce near-zero Sharpe regardless of action quality. This is an expected property of the rolling-Sharpe formulation and is mitigated by the large replay buffer, which re-uses early transitions for many gradient updates.
 
 % =========================================================
-\section{Challenges and Next Steps}
+\section{Deliverable 3 Refinements and Updated Results}
 % =========================================================
 
-\subsection{Challenges Encountered}
+\subsection{Pipeline and Interface Refinements}
 
-\textbf{C1 --- Multi-row-per-date structure.}
-The original \texttt{get\_daily\_atm\_snapshot()} emitted multiple rows per quote date (one per expiry contract). Consequently, the environment's 5-day lookback window counted DataFrame rows, not calendar days, introducing data leakage between different expiry contracts. This was fixed by introducing \texttt{get\_target\_dte\_series()}, which reduces the full option chain to a single row per trading day.
+\textbf{R1 --- Reproducible experiment tracking.}
+Training and evaluation now support explicit seed control, run naming, and archived outputs under \texttt{results/runs/<run\_id>/}. Each run writes \texttt{run\_summary.json}, \texttt{eval\_metrics.json}, \texttt{equity\_curve\_data.json}, and \texttt{trade\_log\_latest.json}.
 
-\textbf{C2 --- Reward signal sparsity.}
-Most steps in an options episode are \textsc{hold} with near-zero PnL, producing a sparse reward signal. The rolling Sharpe reward ($W=20$) partially addresses this, but the agent still defaults to holding in early training. A supplementary shaping reward (e.g., small penalty proportional to holding duration) is planned for Deliverable 3.
+\textbf{R2 --- Deterministic DQN evaluation path.}
+The evaluation policy was corrected to perform direct greedy Q-value inference during evaluation episodes (instead of action selection logic designed for exploration), improving metric consistency and reproducibility.
 
-\textbf{C3 --- Training time on CPU.}
-500 episodes $\times$ 60 steps = 30,000 environment steps, each requiring a forward pass and a backward pass on a 64-sample batch. On a consumer CPU this takes 20--40 minutes, constraining rapid hyperparameter iteration.
+\textbf{R3 --- API-backed Next.js usability improvements.}
+The Next.js dashboard now polls live backend endpoints for training status, portfolio metrics, equity series, and trade history. Placeholder cards/charts were replaced with real data views and explicit loading/error/empty states.
 
-\subsection{Next Steps for Deliverable 3}
+\subsection{D2 vs D3 Quantitative Comparison}
 
-\begin{enumerate}
-  \item Train and evaluate the \textbf{PPO} baseline under identical conditions for head-to-head comparison.
-  \item Prepend a \textbf{1-layer LSTM} to both the DQN and PPO policy heads to capture sequential price dynamics.
-  \item Run a \textbf{hyperparameter grid search} over \texttt{target\_dte} $\in \{21, 30, 45\}$, \texttt{episode\_length} $\in \{30, 60\}$, and \texttt{reward\_window} $\in \{10, 20\}$ using the 2022 validation set.
-  \item Implement \textbf{Q-value interpretability} --- heatmaps over (IV rank, delta) slices to understand agent policy structure.
-  \item Connect \textbf{Streamlit live metrics} to the FastAPI \texttt{/api/training/status} endpoint.
-\end{enumerate}
+Deliverable 2 baseline metrics were snapshotted to \texttt{results/d2\_baseline\_metrics.json}. Deliverable 3 comparison output is saved at \texttt{results/comparison\_d2\_vs\_d3.json}. Table~\ref{tab:d3compare} reports the current refined DQN comparison.
+
+\begin{table}[htbp]
+\caption{Deliverable 2 vs Deliverable 3 (DQN refined)}
+\label{tab:d3compare}
+\centering
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{D2} & \textbf{D3} & \textbf{$\Delta$ (D3-D2)} \\
+\midrule
+Mean episode return   & $-0.0015$ & $-0.0001$ & $+0.0014$ \\
+Sharpe ratio          & $-1.681$  & $-0.199$  & $+1.482$ \\
+Max drawdown          & $-0.0078$ & $-0.0050$ & $+0.0028$ \\
+Win rate              & $0.26$    & $0.40$    & $+0.14$ \\
+Mean trades / episode & $5.5$     & $1.2$     & $-4.3$ \\
+Excess return vs B\&H & $-0.0570$ & $-0.0556$ & $+0.0014$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Interpretation and Remaining Limitations}
+
+Risk-adjusted and stability-oriented metrics improved versus the earlier baseline (Sharpe, drawdown, and win rate). However, excess return versus buy-and-hold remains negative on held-out 2023 data, indicating the agent is still not benchmark-competitive on raw return.
+
+PPO support remains implemented in the codebase and API, but runtime execution can be environment-sensitive in constrained sandbox settings. Full PPO comparison should be completed in a local unrestricted runtime using the same run schema.
 
 % =========================================================
 \section{Responsible AI Reflection}

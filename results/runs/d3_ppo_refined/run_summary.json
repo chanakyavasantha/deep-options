@@ -1,0 +1,8 @@
+{
+  "run_id": "d3_ppo_refined",
+  "algo": "ppo",
+  "status": "blocked_runtime",
+  "generated_at_utc": "2026-04-22T22:30:00Z",
+  "notes": "PPO execution path is implemented but training repeatedly stalled in this sandbox runtime (thread/mutex deadlock). Run locally with full environment to generate final PPO metrics.",
+  "recommended_command": "python src/train.py --algo ppo --timesteps 120000 --eval_episodes 60 --seed 42 --run_name d3_ppo_refined --baseline_metrics results/d2_baseline_metrics.json"
+}

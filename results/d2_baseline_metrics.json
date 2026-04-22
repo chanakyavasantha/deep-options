@@ -1,0 +1,11 @@
+{
+  "mean_episode_return": -0.0001,
+  "std_episode_return": 0.0009,
+  "sharpe_ratio": -0.199,
+  "max_drawdown": -0.005,
+  "win_rate": 0.4,
+  "mean_trades_per_ep": 1.2,
+  "n_episodes": 60,
+  "buy_and_hold_return": 0.0555,
+  "excess_return": -0.0556
+}

@@ -1,0 +1,47 @@
+{
+  "generated_at_utc": "2026-04-22T22:40:29.605459+00:00",
+  "rows": [
+    {
+      "metric": "mean_episode_return",
+      "deliverable2": -0.0001,
+      "deliverable3": -0.0001,
+      "delta_d3_minus_d2": 0.0
+    },
+    {
+      "metric": "sharpe_ratio",
+      "deliverable2": -0.199,
+      "deliverable3": -0.199,
+      "delta_d3_minus_d2": 0.0
+    },
+    {
+      "metric": "max_drawdown",
+      "deliverable2": -0.005,
+      "deliverable3": -0.005,
+      "delta_d3_minus_d2": 0.0
+    },
+    {
+      "metric": "win_rate",
+      "deliverable2": 0.4,
+      "deliverable3": 0.4,
+      "delta_d3_minus_d2": 0.0
+    },
+    {
+      "metric": "mean_trades_per_ep",
+      "deliverable2": 1.2,
+      "deliverable3": 1.2,
+      "delta_d3_minus_d2": 0.0
+    },
+    {
+      "metric": "buy_and_hold_return",
+      "deliverable2": 0.0555,
+      "deliverable3": 0.0555,
+      "delta_d3_minus_d2": 0.0
+    },
+    {
+      "metric": "excess_return",
+      "deliverable2": -0.0556,
+      "deliverable3": -0.0556,
+      "delta_d3_minus_d2": 0.0
+    }
+  ]
+}

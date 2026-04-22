@@ -18,13 +18,13 @@ def data_summary(
 ):
     """Return basic summary stats for the loaded date range."""
     try:
-        from src.data.loader import load_range, get_daily_atm_snapshot
+        from src.data.loader import load_range, get_target_dte_series
         df = load_range(start=start, end=end)
-        snap = get_daily_atm_snapshot(df)
+        snap = get_target_dte_series(df)
 
         return {
             "rows": len(df),
-            "atm_rows": len(snap),
+            "daily_rows": len(snap),
             "date_start": str(df["QUOTE_DATE"].min().date()),
             "date_end": str(df["QUOTE_DATE"].max().date()),
             "trade_days": int(df["QUOTE_DATE"].nunique()),

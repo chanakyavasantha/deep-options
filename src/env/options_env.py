@@ -81,7 +81,7 @@ class OptionsEnv(gym.Env):
         self.target_dte = target_dte
 
         # Pre-compute rolling IV percentile rank (252-day window)
-        iv = self.df["MID_IV"].fillna(method="ffill").fillna(0.2)
+        iv = self.df["MID_IV"].ffill().fillna(0.2)
         self._iv_rank = iv.rolling(252, min_periods=20).rank(pct=True).fillna(0.5).values
 
         # Pre-compute 5- and 20-day cumulative log returns on underlying

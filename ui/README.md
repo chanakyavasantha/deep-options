@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# DeepOptions Next.js Dashboard (Deliverable 3)
 
-## Getting Started
+This dashboard is the primary D3 interface and now uses live FastAPI data.
 
-First, run the development server:
+## Run
+
+1. Start backend:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cd ../backend
+uvicorn main:app --reload --port 8000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+2. Start dashboard:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+3. Open `http://localhost:3000`.
 
-## Learn More
+## Live Data Endpoints
 
-To learn more about Next.js, take a look at the following resources:
+- `GET /api/training/status`
+- `POST /api/training/start`
+- `POST /api/training/stop`
+- `GET /api/portfolio/metrics`
+- `GET /api/portfolio/equity`
+- `GET /api/portfolio/trades`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## UX Improvements in D3
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Replaced placeholder metrics/chart/trades with real API data.
+- Added training controls in Config tab.
+- Added loading/error/empty states.
+- Added polling-based status badge (`idle/running/done/error`).

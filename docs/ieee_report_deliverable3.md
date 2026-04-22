@@ -47,7 +47,7 @@ Usability upgrades in Deliverable 3:
 - fewer context switches (metrics, equity, and trades in one place)
 - explicit fallback messages when data is unavailable.
 
-Reference: `docs/interface_improvements.md`.
+Reference: `docs/deliverable2_to_3_improvements.md`.
 
 ## E. Extended Evaluation and Results
 

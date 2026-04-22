@@ -127,7 +127,7 @@ From `results/comparison_d2_vs_d3.json` (D2 baseline vs D3 DQN refined):
 ## Report + Evidence Files
 
 - `docs/deliverable2_report.tex` (augmented with Deliverable 3 refinements/results)
-- `docs/interface_improvements.md`
+- `docs/deliverable2_to_3_improvements.md`
 - `notebooks/deliverable3_refinement.ipynb`
 
 ## Interface Gallery
